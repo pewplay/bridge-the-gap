@@ -1,46 +1,84 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
+  <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#171136">
   <title>Bridge the Gap</title>
-  <meta name="description" content="Hold to stretch a bridge, release to lay it down and cross from building to building.">
+  <script src="ui/pewplay-theme.js"></script>
+  <link rel="stylesheet" href="ui/pewplay-ui.css">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <div id="game">
-    <canvas id="stage" aria-label="Bridge the Gap game area"></canvas>
-
-    <header id="hud">
-      <div class="hud-title" id="title">Bridge the Gap</div>
-      <div class="hud-scores">
-        <span id="best-board">Best: <b id="best">0</b></span>
-        <span class="hud-sep">|</span>
-        <span>Score: <b id="score">0</b></span>
+  <main id="app">
+    <section id="play" class="hidden" aria-label="Bridge the Gap game">
+      <header id="head">
+        <div class="stat"><span class="stat-label">Score</span><span id="stat-score" class="stat-value">0</span></div>
+        <div class="stat"><span class="stat-label">Best</span><span id="stat-best" class="stat-value">0</span></div>
+        <div class="stat"><span class="stat-label">Streak</span><span id="stat-streak" class="stat-value">0</span></div>
+        <div class="stat"><span class="stat-label" id="stat-extra-label">Mode</span><span id="stat-extra" class="stat-value">Classic</span></div>
+        <div class="topbar">
+          <button id="btn-pause" class="pp-iconbtn" type="button" aria-label="Pause">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1.5"/><rect x="14" y="5" width="4" height="14" rx="1.5"/></svg>
+          </button>
+          <button id="btn-sound" class="pp-iconbtn" type="button" aria-label="Sound on" aria-pressed="true">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path class="wave" d="M16 8.5a5 5 0 0 1 0 7" fill="none" stroke-width="2" stroke-linecap="round"/></svg>
+          </button>
+        </div>
+      </header>
+      <div id="stage">
+        <canvas id="board" role="img" aria-label="Rooftops over water. Hold to grow a bridge upward, release to tip it across the gap to the next roof."></canvas>
+        <p id="hint">Hold anywhere to grow the bridge — release to drop it</p>
+        <div id="banner" class="hidden" aria-hidden="true"></div>
       </div>
-      <button id="sound" type="button" aria-label="Mute sound" title="Sound on/off (M)">
-        <svg class="icon-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/></svg>
-        <svg class="icon-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9v6h4l5 5V4l-5 5H7z"/><path d="M18.3 9.3l1.4 1.4-1.3 1.3 1.3 1.3-1.4 1.4-1.3-1.3-1.3 1.3-1.4-1.4 1.3-1.3-1.3-1.3 1.4-1.4 1.3 1.3z"/></svg>
-      </button>
-    </header>
-
-    <div id="overlay">
-      <div id="reversed" class="hidden">REVERSED</div>
-      <div id="bonus" class="hidden">BONUS +1</div>
-      <div id="intro">
-        <div class="intro-1">Press and hold to stretch the bridge</div>
-        <div class="intro-2">Release to lay it across the gap</div>
+      <div id="touchbar">
+        <button id="btn-hold" type="button" aria-label="Hold to grow the bridge, release to drop it">HOLD TO GROW</button>
       </div>
-      <div id="game-over" class="hidden">
-        <div class="go-title">GAME OVER</div>
-        <div class="go-score">Score <b id="go-score">0</b> &middot; Best <b id="go-best">0</b></div>
-        <div class="go-new hidden" id="go-new">New best!</div>
-        <button id="restart" type="button">RESTART</button>
+      <p id="live" class="sr-only" aria-live="polite"></p>
+    </section>
+
+    <section id="start" class="pp-start" aria-labelledby="start-title">
+      <div class="pp-start-inner">
+        <header class="pp-start-head">
+          <svg class="pp-icon" viewBox="0 0 52 52" aria-hidden="true"><rect width="52" height="52" rx="14" fill="#241a52"/><rect x="4" y="30" width="15" height="18" fill="#4a3f8f"/><rect x="35" y="30" width="13" height="18" fill="#4a3f8f"/><rect x="3" y="27" width="17" height="4" rx="1" fill="#8f7ff0"/><rect x="34" y="27" width="15" height="4" rx="1" fill="#8f7ff0"/><path d="M18 28 L37 28" stroke="#e8a04c" stroke-width="3.4" stroke-linecap="round"/><path d="M41 24 l2.6 3 -2.6 3 -2.6-3z" fill="#ff5a5a"/><circle cx="13" cy="21" r="4.6" fill="#ff6b5e"/><circle cx="13" cy="19.4" r="2" fill="#ffe3c2"/><path d="M4 48q4-3 8 0t8 0 8 0 8 0 8 0 4 0" stroke="#3fb6c9" stroke-width="2.4" fill="none" stroke-linecap="round"/></svg>
+          <div>
+            <h1 id="start-title" class="pp-start-title">Bridge the Gap</h1>
+            <p class="pp-start-lead">Hold to grow a bridge, let go to drop it across the water — rooftop after rooftop.</p>
+          </div>
+        </header>
+        <div class="pp-modes">
+          <article class="pp-mode">
+            <svg class="pp-mode-art" preserveAspectRatio="xMidYMid slice" viewBox="0 0 160 90" aria-hidden="true"><rect width="160" height="90" fill="#241a52"/><circle cx="138" cy="16" r="7" fill="#ffe9b8"/><circle cx="20" cy="12" r="1.6" fill="#fff"/><circle cx="58" cy="8" r="1.3" fill="#fff"/><circle cx="96" cy="15" r="1.5" fill="#fff"/><rect x="0" y="52" width="44" height="38" fill="#4a3f8f"/><rect x="112" y="52" width="48" height="38" fill="#4a3f8f"/><rect x="0" y="48" width="48" height="6" rx="2" fill="#8f7ff0"/><rect x="108" y="48" width="52" height="6" rx="2" fill="#8f7ff0"/><g fill="#ffd97a"><rect x="8" y="62" width="6" height="8"/><rect x="24" y="62" width="6" height="8" opacity=".45"/><rect x="120" y="62" width="6" height="8"/><rect x="138" y="62" width="6" height="8" opacity=".45"/></g><path d="M46 50 L112 50" stroke="#e8a04c" stroke-width="5" stroke-linecap="round"/><path d="M56 47v6M70 47v6M84 47v6M98 47v6" stroke="#b97a2e" stroke-width="2.4"/><path d="M136 40 l4 5 -4 5 -4-5z" fill="#ff5a5a"/><circle cx="34" cy="38" r="7" fill="#ff6b5e"/><circle cx="34" cy="35.6" r="3" fill="#ffe3c2"/><path d="M0 84q8-5 16 0t16 0 16 0 16 0 16 0 16 0 16 0 16 0 16 0 16 0" stroke="#3fb6c9" stroke-width="3" fill="none" stroke-linecap="round"/></svg>
+            <h2 class="pp-mode-title">One touch, steady nerves</h2>
+            <p class="pp-mode-text">The bridge grows fast and the roofs keep shrinking. Land its tip on the red diamond for double points — and watch out: every so often the city flips and you build the other way.</p>
+            <div class="pp-seg" role="group" aria-label="Mode">
+              <button type="button" data-mode="classic">Classic</button>
+              <button type="button" data-mode="zen">Zen · 3 falls</button>
+              <button type="button" data-mode="sprint">Sprint · 60s</button>
+            </div>
+            <button id="btn-play" class="pp-btn primary" type="button">Start crossing</button>
+          </article>
+        </div>
+        <p id="record" class="pp-start-foot"></p>
+      </div>
+    </section>
+
+    <div id="overlay" class="pp-overlay hidden">
+      <div class="pp-panel" role="dialog" aria-labelledby="ov-name">
+        <div class="pp-head">
+          <svg class="pp-icon" viewBox="0 0 52 52" aria-hidden="true"><rect width="52" height="52" rx="14" fill="#241a52"/><rect x="4" y="30" width="15" height="18" fill="#4a3f8f"/><rect x="35" y="30" width="13" height="18" fill="#4a3f8f"/><rect x="3" y="27" width="17" height="4" rx="1" fill="#8f7ff0"/><rect x="34" y="27" width="15" height="4" rx="1" fill="#8f7ff0"/><path d="M18 28 L37 28" stroke="#e8a04c" stroke-width="3.4" stroke-linecap="round"/><circle cx="13" cy="21" r="4.6" fill="#ff6b5e"/><circle cx="13" cy="19.4" r="2" fill="#ffe3c2"/></svg>
+          <div id="ov-title" class="pp-eyebrow"></div>
+          <h1 id="ov-name" class="pp-title">Bridge the Gap</h1>
+        </div>
+        <p id="ov-text" class="pp-text"></p>
+        <div id="actions" class="pp-actions">
+          <button id="ov-primary" class="pp-btn primary" type="button">Resume</button>
+          <button id="ov-secondary" class="pp-btn" type="button">Restart</button>
+          <button id="ov-tertiary" class="pp-btn" type="button">Main menu</button>
+        </div>
       </div>
     </div>
-  </div>
-
-  <script src="sfx.js"></script>
+  </main>
   <script src="game.js"></script>
 </body>
 </html>

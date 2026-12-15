@@ -1,654 +1,638 @@
-/*
- * Bridge the Gap
- * Rebuilt for PewPlay from the original js13kGames 2015 entry
- * "Bridge The Gap!" by Varun Malhotra (MIT License, see LICENSE).
- *
- * Rules (unchanged from the original):
- *  - Press and hold to grow a bridge, release to lay it down.
- *  - If the far end lands on the next building you score +1 and move ahead.
- *  - Landing exactly on the red mid-point gives a bonus point (+2 in total).
- *  - Too short or too long and the bridge falls: game over.
- *  - Every one or two points the direction may flip ("REVERSED" mode) and
- *    you have to build from right to left.
- *
- * The play field keeps the original 500-unit width; it is scaled to fit the
- * screen and the city (previous buildings, water) extends to fill any shape.
- */
+/* Bridge the Gap — an original PewPlay game.
+   Hold to grow a bridge, release to tip it across the water to the next roof.
+   All code, graphics and sounds were written from scratch for PewPlay. */
 (function () {
   'use strict';
 
-  var STORAGE = 'bridge-the-gap:';
-  var FIELD = 500;          // play-field width in world units (original scene width)
-  var MIN_W = 8;            // minimum building width
-  var GROW_SPEED = 400;     // bridge growth, units per second (original: 2px every 5ms)
-  var BRIDGE_T = 3;         // bridge thickness
-  var SPOT = 6;             // red mid-point marker size
-  var PAN_TIME = 0.51;      // building transition time of the original
-  var COLORS = {
-    bg: '#F5F5F5',
-    building: '#999999',
-    bridge: '#777777',
-    spot: '#ff0000',
-    water: '#7FC4F3',
-    waterLight: '#C6E3FD',
-    skyline: '#EAEAEA'
-  };
-
-  // ---------- helpers ----------
-  function randInt(min, max) { return Math.floor(Math.random() * (max - min + 1)) + min; }
-  function rand(min, max) { return Math.random() * (max - min) + min; }
-  function clamp(v, min, max) { return Math.max(min, Math.min(max, v)); }
-  function easeOut(t) { return 1 - Math.pow(1 - t, 3); }
-  function easeIn(t) { return t * t; }
-  function linear(t) { return t; }
-  function hash(n) {
-    var x = Math.sin(n * 127.1 + 311.7) * 43758.5453;
-    return x - Math.floor(x);
-  }
+  var GAME_ID = 'bridge-the-gap';
+  var $ = function (id) { return document.getElementById(id); };
+  var canvas = $('board'), ctx = canvas.getContext('2d');
+  var reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (window.matchMedia('(pointer: coarse)').matches) document.body.classList.add('touch');
 
   function load(key, fallback) {
-    try {
-      var v = localStorage.getItem(STORAGE + key);
-      return v === null ? fallback : v;
-    } catch (e) { return fallback; }
+    try { var v = localStorage.getItem(GAME_ID + ':' + key); return v === null ? fallback : JSON.parse(v); }
+    catch (e) { return fallback; }
   }
   function save(key, value) {
-    try { localStorage.setItem(STORAGE + key, String(value)); } catch (e) { /* ignore */ }
+    try { localStorage.setItem(GAME_ID + ':' + key, JSON.stringify(value)); } catch (e) { /* private mode */ }
   }
 
-  // ---------- DOM ----------
-  var root = document.getElementById('game');
-  var canvas = document.getElementById('stage');
-  var ctx = canvas.getContext('2d');
-  var hud = document.getElementById('hud');
-  var titleEl = document.getElementById('title');
-  var scoreEl = document.getElementById('score');
-  var bestEl = document.getElementById('best');
-  var bestBoard = document.getElementById('best-board');
-  var soundBtn = document.getElementById('sound');
-  var overlay = document.getElementById('overlay');
-  var introEl = document.getElementById('intro');
-  var reversedEl = document.getElementById('reversed');
-  var bonusEl = document.getElementById('bonus');
-  var gameOverEl = document.getElementById('game-over');
-  var goScoreEl = document.getElementById('go-score');
-  var goBestEl = document.getElementById('go-best');
-  var goNewEl = document.getElementById('go-new');
-  var restartBtn = document.getElementById('restart');
+  var mode = load('mode', 'classic');
+  if (['classic', 'zen', 'sprint'].indexOf(mode) < 0) mode = 'classic';
+  var muted = !!load('muted', false);
+  var best = { classic: load('best-classic', 0) || 0, zen: load('best-zen', 0) || 0, sprint: load('best-sprint', 0) || 0 };
 
-  // ---------- view / scaling ----------
-  var view = { w: 0, h: 0, dpr: 1, s: 1, z: 1, hudH: 48, area: 0, BH: 100, overlayBottom: -1 };
+  var theme = (window.PewPlayTheme && PewPlayTheme.get()) || 'light';
+  window.addEventListener('pewplay-theme', function (e) { theme = e.detail.theme; });
 
-  function resize() {
-    var r = root.getBoundingClientRect();
-    view.w = Math.max(1, r.width);
-    view.h = Math.max(1, r.height);
-    view.dpr = Math.min(window.devicePixelRatio || 1, 3);
-    canvas.width = Math.round(view.w * view.dpr);
-    canvas.height = Math.round(view.h * view.dpr);
+  var PAL = {
+    light: { sky0: '#a8dcf2', sky1: '#eaf7fb', far: '#9fc6dd', water: '#2e9db8', waterHi: '#7fd4e8',
+             roofs: ['#6a4af0', '#4a7fd4', '#2e9e8f', '#e07a4c'], bodies: ['#5a6b9e', '#4c5f8f', '#3f6b7a', '#7a5a6e'],
+             win: '#ffe9b8', winOff: 'rgba(255,255,255,0.35)', bridge: '#c98a3e', bridgeDark: '#9a6524',
+             player: '#ff6b5e', face: '#ffe3c2', marker: '#e83a3a', cloud: 'rgba(255,255,255,0.85)', text: '#241a52' },
+    dark: { sky0: '#171136', sky1: '#3a2470', far: '#2c1e5c', water: '#173f63', waterHi: '#3fb6c9',
+            roofs: ['#8f7ff0', '#6a9ae8', '#3fbfa8', '#f09a5c'], bodies: ['#4a3f8f', '#3d3678', '#2f4a63', '#5c3a5e'],
+            win: '#ffd97a', winOff: 'rgba(255,255,255,0.14)', bridge: '#e8a04c', bridgeDark: '#b97a2e',
+            player: '#ff6b5e', face: '#ffe3c2', marker: '#ff5a5a', cloud: 'rgba(190,175,255,0.20)', text: '#ffffff' }
+  };
 
-    // Header width follows the play field, like the original 500px frame.
-    view.hudH = hud.offsetHeight || 48;
-    view.area = Math.max(120, view.h - view.hudH);
-    view.s = Math.min(view.w / 520, view.area / 440);
-    var bhPx = clamp(view.area - 470 * view.s, 0.22 * view.area, 0.55 * view.area);
-    view.BH = bhPx / view.s;
-
-    var hudW = clamp(FIELD * view.s + 40, Math.min(view.w, 380), view.w);
-    hud.style.width = hudW + 'px';
-    view.hudH = hud.offsetHeight || 48;
-
-    view.overlayBottom = -1;
-    layoutOverlay();
-    if (world) ensureFillers(true);
-    draw();
-  }
-
-  function layoutOverlay() {
-    var bottom = Math.round(view.BH * view.s * view.z + 6);
-    if (Math.abs(bottom - view.overlayBottom) < 2) return;
-    view.overlayBottom = bottom;
-    overlay.style.top = view.hudH + 'px';
-    overlay.style.bottom = bottom + 'px';
-  }
-
-  // ---------- game state ----------
-  var world = null;
-  var state = 'ready';     // ready | growing | laying | moving | falling | over
-  var score = 0;
-  var best = parseInt(load('best', '0'), 10) || 0;
-  var bestAtStart = best;
-  var soundOn = load('sound', '1') !== '0';
-  var highSoundPlayed = false;
-  var moveSoundOff = false;
-  var reversalEvery = randInt(1, 2);
-  var introHidden = false;
-  var bridge = null;       // the bridge being built
-  var tweens = [];
-  var timers = [];
-  var clock = 0;           // game time in seconds (pauses when the tab is hidden)
-  var shakeUntil = 0;
-  var activePointer = null;
-  var keyHeld = false;
-  var lastLength = 0;
-
-  function tween(obj, prop, to, dur, ease, done) {
-    tweens = tweens.filter(function (t) { return !(t.obj === obj && t.prop === prop); });
-    tweens.push({ obj: obj, prop: prop, from: obj[prop], to: to, t0: clock, dur: dur, ease: ease || linear, done: done });
-  }
-  function after(delay, fn) { timers.push({ at: clock + delay, fn: fn }); }
-
-  function makeBuilding(x, w, rise) {
-    var b = { x: x, w: w, k: rise ? 0 : 1, dead: false, alpha: 1 };
-    world.buildings.push(b);
-    if (rise) tween(b, 'k', 1, 0.45, easeOut);
-    return b;
-  }
-
-  function newWorld() {
-    world = { buildings: [], bridges: [], camX: 0, stand: null, target: null, reversed: false };
-    tweens = [];
-    timers = [];
-    world.stand = makeBuilding(0, randInt(MIN_W, FIELD / 2), false);
-    world.target = makeTarget(false);
-    ensureFillers(true);
-  }
-
-  // Create the next building to reach, relative to the current stand building.
-  function makeTarget(rise) {
-    var st = world.stand, tx, tw;
-    if (!world.reversed) {
-      tx = randInt(st.w + 5, FIELD - MIN_W);
-      tw = randInt(MIN_W, FIELD - tx);
-      return makeBuilding(world.camX + tx, tw, rise);
+  /* ---------- sound: tiny WebAudio synth, all from code ---------- */
+  var AC = null, humOsc = null, humGain = null;
+  function audio() {
+    if (!AC) {
+      var Ctor = window.AudioContext || window.webkitAudioContext;
+      if (!Ctor) return null;
+      AC = new Ctor();
     }
-    // Reversed: mirror image, the stand building sits on the right edge.
-    var standLeft = FIELD - st.w;
-    var right = randInt(MIN_W, standLeft - 5);
-    tw = randInt(MIN_W, right);
-    tx = right - tw;
-    return makeBuilding(world.camX + tx, tw, rise);
+    if (AC.state === 'suspended') AC.resume();
+    return AC;
   }
-
-  function camFor(stand, reversed) {
-    return reversed ? stand.x + stand.w - FIELD : stand.x;
+  function tone(freq, dur, type, vol, slideTo, delay) {
+    if (muted) return;
+    var ac = audio(); if (!ac) return;
+    var t = ac.currentTime + (delay || 0);
+    var o = ac.createOscillator(), g = ac.createGain();
+    o.type = type || 'sine'; o.frequency.setValueAtTime(freq, t);
+    if (slideTo) o.frequency.exponentialRampToValueAtTime(Math.max(30, slideTo), t + dur);
+    g.gain.setValueAtTime(vol || 0.12, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(ac.destination);
+    o.start(t); o.stop(t + dur + 0.02);
   }
-
-  // Keep the city behind the player filled with old buildings so that wide
-  // screens never look empty.
-  function ensureFillers(instant) {
-    if (!world) return;
-    var zMin = 0.55;
-    var halfSpan = (view.w / 2) / (view.s * zMin) + 60;
-    var cam = world.camTarget !== undefined ? world.camTarget : world.camX;
-    var alive = world.buildings.filter(function (b) { return !b.dead; });
-    if (!alive.length) return;
-    if (!world.reversed) {
-      var limit = cam + FIELD / 2 - halfSpan;
-      var edge = alive.reduce(function (a, b) { return b.x < a.x ? b : a; });
-      while (edge.x > limit) {
-        var w = randInt(MIN_W + 6, 150), gap = randInt(30, 200);
-        var f = makeBuilding(edge.x - gap - w, w, !instant);
-        world.bridges.push({ x1: f.x + f.w, x2: edge.x + edge.w * rand(0.15, 0.85), alpha: 1 });
-        edge = f;
-      }
-    } else {
-      var limitR = cam + FIELD / 2 + halfSpan;
-      var edgeR = alive.reduce(function (a, b) { return b.x + b.w > a.x + a.w ? b : a; });
-      while (edgeR.x + edgeR.w < limitR) {
-        var w2 = randInt(MIN_W + 6, 150), gap2 = randInt(30, 200);
-        var f2 = makeBuilding(edgeR.x + edgeR.w + gap2, w2, !instant);
-        world.bridges.push({ x1: edgeR.x + edgeR.w * rand(0.15, 0.85), x2: f2.x, alpha: 1 });
-        edgeR = f2;
-      }
-    }
-    // Forget things that are far away.
-    var far = halfSpan + FIELD * 2;
-    world.buildings = world.buildings.filter(function (b) { return Math.abs(b.x - cam - FIELD / 2) < far + b.w; });
-    world.bridges = world.bridges.filter(function (br) { return Math.abs(br.x1 - cam - FIELD / 2) < far + 600; });
+  function noise(dur, vol, freq) {
+    if (muted) return;
+    var ac = audio(); if (!ac) return;
+    var n = Math.floor(ac.sampleRate * dur);
+    var buf = ac.createBuffer(1, n, ac.sampleRate), d = buf.getChannelData(0);
+    for (var i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n);
+    var src = ac.createBufferSource(); src.buffer = buf;
+    var f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = freq || 900;
+    var g = ac.createGain(); g.gain.value = vol || 0.15;
+    src.connect(f); f.connect(g); g.connect(ac.destination); src.start();
   }
-
-  // ---------- scoring (ported from the original) ----------
-  function setScore(v) {
-    score = v;
-    scoreEl.textContent = score;
+  function humStart() {
+    if (muted) return;
+    var ac = audio(); if (!ac || humOsc) return;
+    humOsc = ac.createOscillator(); humGain = ac.createGain();
+    humOsc.type = 'triangle'; humOsc.frequency.value = 140;
+    humGain.gain.value = 0.045;
+    humOsc.connect(humGain); humGain.connect(ac.destination); humOsc.start();
   }
-
-  function blinkBest() {
-    bestBoard.classList.remove('blink');
-    void bestBoard.offsetWidth;
-    bestBoard.classList.add('blink');
+  function humPitch(len) { if (humOsc && AC) humOsc.frequency.setTargetAtTime(140 + len * 0.55, AC.currentTime, 0.03); }
+  function humStop() {
+    if (humOsc) { try { humOsc.stop(); } catch (e) {} humOsc = null; humGain = null; }
   }
+  var sfx = {
+    click: function () { tone(660, 0.07, 'triangle', 0.08); },
+    tip: function () { tone(300, 0.28, 'sine', 0.07, 120); },
+    thud: function () { noise(0.12, 0.18, 500); tone(90, 0.14, 'sine', 0.14, 55); },
+    step: function () { noise(0.03, 0.03, 1400); },
+    perfect: function () { tone(880, 0.14, 'sine', 0.12); tone(1318, 0.22, 'sine', 0.12, null, 0.09); },
+    point: function () { tone(587, 0.12, 'triangle', 0.1); tone(880, 0.16, 'triangle', 0.1, null, 0.08); },
+    fall: function () { tone(700, 0.55, 'sine', 0.09, 160); },
+    splash: function () { noise(0.4, 0.2, 1100); },
+    flip: function () { tone(440, 0.12, 'triangle', 0.1, 880); tone(880, 0.16, 'triangle', 0.1, 440, 0.14); },
+    over: function () { tone(392, 0.2, 'triangle', 0.11); tone(330, 0.2, 'triangle', 0.11, null, 0.18); tone(262, 0.34, 'triangle', 0.11, null, 0.36); }
+  };
 
-  function updateHighestScore(isGameOver) {
-    if (!highSoundPlayed && score > bestAtStart) {
-      play('highestScore');
-      blinkBest();
-      highSoundPlayed = true;
-      moveSoundOff = true;
-    } else if (isGameOver) {
-      play('gameOver');
-    }
-    if (score >= best) {
-      best = score;
-      save('best', best);
-      bestEl.textContent = best;
+  /* ---------- world ---------- */
+  var W = 0, H = 0, DPR = 1;
+  var state = 'menu'; // menu ready growing tipping walking falling splashed paused over
+  var prevState = 'ready';
+  var buildings = [], idx = 0, dir = 1, sinceFlip = 0, nextFlipAt = 7;
+  var score = 0, crossings = 0, perfects = 0, streak = 0, lives = 1, timeLeft = 60;
+  var bridgeLen = 0, bridgeAngle = 0, tipVel = 0, holding = false;
+  var playerX = 0, playerY = 0, playerRot = 0, walkPhase = 0, fallVel = 0, walkTarget = 0, walkOk = false;
+  var camX = 0, camTarget = 0, shake = 0, stateT = 0, elapsed = 0;
+  var popups = [], particles = [], bannerT = 0;
+  var seedBase = Math.floor(Math.random() * 1e9);
+
+  function rand(a, b) { return a + Math.random() * (b - a); }
+  function growthSpeed() { return Math.min(540, 330 + crossings * 7); }
+
+  function makeBuilding(x, first) {
+    var shrink = Math.min(46, crossings * 1.6);
+    var w = first ? 190 : rand(78, 168 - shrink * 0.6);
+    return { x: x, w: w, tone: Math.floor(rand(0, 4)), seed: seedBase + buildings.length * 7919 };
+  }
+  function ensureBuildings() {
+    while (buildings.length < idx + 4) {
+      var last = buildings[buildings.length - 1];
+      var gap = rand(95, 215 + Math.min(150, crossings * 13));
+      buildings.push(makeBuilding(last.x + last.w + gap, false));
     }
   }
+  function cur() { return buildings[idx]; }
+  function nxt() { return buildings[idx + 1]; }
+  function edgeX() { return cur().x + cur().w; }
+  function baseX() { return edgeX() - 7; }
+  function roofY() { return H * 0.66; }
+  function scale() { return Math.max(0.42, Math.min(1.15, Math.min(W / 780, H / 540))); }
+  function viewW() { return W / scale(); }
 
-  function play(name) {
-    if (window.Sfx) window.Sfx.play(name);
+  function resetRun() {
+    buildings = []; idx = 0; dir = 1; sinceFlip = 0;
+    nextFlipAt = Math.floor(rand(6, 10));
+    score = 0; crossings = 0; perfects = 0; streak = 0;
+    lives = mode === 'zen' ? 3 : 1;
+    timeLeft = 60;
+    buildings.push(makeBuilding(0, true));
+    ensureBuildings();
+    placeAtEdge(true);
+    updateHud();
+  }
+  function placeAtEdge(snap) {
+    bridgeLen = 0; bridgeAngle = 0; tipVel = 0; holding = false;
+    playerX = edgeX() - 26; playerY = 0; playerRot = 0; fallVel = 0;
+    camTarget = edgeX() - viewW() * 0.30;
+    if (snap) camX = camTarget;
+    state = 'ready'; stateT = 0;
   }
 
-  function setReversed(on) {
-    world.reversed = on;
-    if (on) {
-      reversedEl.innerHTML = '<span class="arrow">&larr;</span> REVERSED';
-      reversedEl.className = 'blink';
-    } else {
-      reversedEl.className = 'hidden';
-    }
+  /* ---------- HUD / panels ---------- */
+  function updateHud() {
+    $('stat-score').textContent = score;
+    $('stat-best').textContent = Math.max(best[mode], score);
+    $('stat-streak').textContent = streak;
+    var lab = $('stat-extra-label'), val = $('stat-extra');
+    if (mode === 'zen') { lab.textContent = 'Falls left'; val.textContent = lives; }
+    else if (mode === 'sprint') { lab.textContent = 'Time'; val.textContent = Math.max(0, Math.ceil(timeLeft)) + 's'; }
+    else { lab.textContent = 'Crossings'; val.textContent = crossings; }
+  }
+  function announce(msg) { $('live').textContent = msg; }
+  function banner(msg) {
+    var b = $('banner'); b.textContent = msg; b.classList.remove('hidden'); bannerT = 1.5;
+  }
+  function recordLine() {
+    $('record').textContent = 'Best — Classic ' + best.classic + ' · Zen ' + best.zen + ' · Sprint ' + best.sprint;
+  }
+  function showOverlay(eyebrow, text, primary, secondary) {
+    $('ov-title').textContent = eyebrow;
+    $('ov-text').textContent = text;
+    $('ov-primary').textContent = primary;
+    $('ov-secondary').textContent = secondary;
+    $('overlay').classList.remove('hidden');
+    $('ov-primary').focus();
+  }
+  function hideOverlay() { $('overlay').classList.add('hidden'); }
+
+  function startGame() {
+    audio(); sfx.click();
+    $('start').classList.add('hidden');
+    $('play').classList.remove('hidden');
+    hideOverlay();
+    resize();
+    resetRun();
+    announce('Hold to grow the bridge, release to drop it.');
+  }
+  function toMenu() {
+    sfx.click(); humStop();
+    state = 'menu'; hideOverlay();
+    $('play').classList.add('hidden');
+    $('start').classList.remove('hidden');
+    recordLine();
+    $('btn-play').focus();
+  }
+  function pauseGame() {
+    if (state === 'menu' || state === 'over' || state === 'paused') return;
+    prevState = state; state = 'paused'; humStop();
+    showOverlay('Paused', 'Score ' + score + ' · ' + crossings + ' crossings · ' + perfects + ' perfect landings.', 'Resume', 'Restart');
+  }
+  function resumeGame() {
+    if (state !== 'paused') return;
+    hideOverlay(); state = prevState === 'growing' ? 'ready' : prevState;
+    if (state === 'ready') { bridgeLen = 0; bridgeAngle = 0; }
+    sfx.click();
+  }
+  function gameOver(reason) {
+    state = 'over'; humStop(); sfx.over();
+    if (score > best[mode]) { best[mode] = score; save('best-' + mode, score); }
+    updateHud(); recordLine();
+    var label = mode === 'classic' ? 'Classic' : mode === 'zen' ? 'Zen' : 'Sprint';
+    showOverlay(label + ' · ' + reason,
+      'Score ' + score + ' (best ' + best[mode] + ') · ' + crossings + ' crossings · ' + perfects + ' perfect landings.',
+      'Play again', 'Main menu');
+    announce('Game over. Score ' + score + '.');
   }
 
-  // ---------- round flow ----------
-  function startBuilding(time) {
+  /* ---------- input ---------- */
+  function pressDown() {
     if (state !== 'ready') return;
-    if (!introHidden) {
-      introHidden = true;
-      introEl.classList.add('fade');
-      after(1.5, function () { introEl.classList.add('hidden'); });
+    audio();
+    state = 'growing'; holding = true; bridgeLen = 0; bridgeAngle = 0;
+    $('btn-hold').classList.add('on');
+    humStart();
+  }
+  function pressUp() {
+    $('btn-hold').classList.remove('on');
+    if (state !== 'growing') { holding = false; return; }
+    holding = false; humStop(); sfx.tip();
+    state = 'tipping'; tipVel = 0.6; stateT = 0;
+  }
+  function bindHold(el) {
+    el.addEventListener('pointerdown', function (e) {
+      e.preventDefault();
+      try { el.setPointerCapture(e.pointerId); } catch (err) {}
+      pressDown();
+    });
+    el.addEventListener('pointerup', function (e) { e.preventDefault(); pressUp(); });
+    el.addEventListener('pointercancel', function () { pressUp(); });
+  }
+  bindHold($('stage'));
+  bindHold($('btn-hold'));
+  $('stage').addEventListener('contextmenu', function (e) { e.preventDefault(); });
+
+  document.addEventListener('keydown', function (e) {
+    if (e.code === 'Space' || e.code === 'Enter') {
+      if (state === 'menu' || state === 'over' || state === 'paused') return; // let buttons work
+      e.preventDefault();
+      if (!e.repeat) pressDown();
+    } else if (e.code === 'KeyP' || e.code === 'Escape') {
+      if (state === 'paused') resumeGame(); else pauseGame();
+    } else if (e.code === 'KeyM') {
+      toggleMute();
+    } else if (e.code === 'KeyR' && state === 'over') {
+      startGame();
     }
-    var st = world.stand;
-    var dir = world.reversed ? -1 : 1;
-    bridge = {
-      pivot: dir > 0 ? st.x + st.w : st.x,
-      dir: dir,
-      L: 0,
-      maxL: FIELD - st.w,
-      angle: 0,
-      alpha: 1,
-      t0: time || performance.now()
-    };
-    state = 'growing';
-  }
-
-  function cancelBuilding() {
-    if (state === 'growing') {
-      bridge = null;
-      state = 'ready';
+  });
+  document.addEventListener('keyup', function (e) {
+    if (e.code === 'Space' || e.code === 'Enter') {
+      if (state === 'growing') { e.preventDefault(); pressUp(); }
     }
+  });
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) pauseGame();
+  });
+
+  function toggleMute() {
+    muted = !muted; save('muted', muted);
+    if (muted) humStop();
+    var b = $('btn-sound');
+    b.setAttribute('aria-pressed', String(!muted));
+    b.setAttribute('aria-label', muted ? 'Sound off' : 'Sound on');
+    b.querySelector('.wave').style.opacity = muted ? '0.25' : '1';
+    if (!muted) sfx.click();
   }
+  $('btn-sound').addEventListener('click', function () { toggleMute(); this.blur(); });
+  $('btn-pause').addEventListener('click', function () { pauseGame(); this.blur(); });
+  $('btn-play').addEventListener('click', function () { startGame(); this.blur(); });
+  $('ov-primary').addEventListener('click', function () {
+    this.blur();
+    if (state === 'paused') resumeGame(); else startGame();
+  });
+  $('ov-secondary').addEventListener('click', function () {
+    this.blur();
+    if (state === 'paused') startGame(); else toMenu();
+  });
+  $('ov-tertiary').addEventListener('click', function () { this.blur(); toMenu(); });
 
-  // Length depends on how long the press lasted (wall clock), so dropped
-  // frames never shorten the bridge.
-  function growBridge(time) {
-    var t = Math.max(time || performance.now(), bridge.t0);
-    bridge.L = Math.min(bridge.maxL, (t - bridge.t0) / 1000 * GROW_SPEED);
+  var segBtns = document.querySelectorAll('.pp-seg [data-mode]');
+  function paintSeg() {
+    segBtns.forEach(function (b) {
+      var on = b.getAttribute('data-mode') === mode;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', String(on));
+    });
   }
+  segBtns.forEach(function (b) {
+    b.addEventListener('click', function () {
+      mode = b.getAttribute('data-mode'); save('mode', mode);
+      paintSeg(); sfx.click(); this.blur();
+    });
+  });
+  paintSeg(); recordLine();
+  if (muted) { var sb = $('btn-sound'); sb.setAttribute('aria-pressed', 'false'); sb.setAttribute('aria-label', 'Sound off'); sb.querySelector('.wave').style.opacity = '0.25'; }
 
-  function stopBuilding(time) {
-    if (state !== 'growing') return;
-    growBridge(time);
-    state = 'laying';
-    var t = world.target;
-    var end = bridge.pivot + bridge.dir * bridge.L;
-    var mid = t.x + t.w / 2;
-    var result;
-    if (end < t.x || end > t.x + t.w) result = 'fail';
-    else if (end > mid - 3 && end < mid + 3) result = 'bonus';
-    else result = 'ok';
-    bridge.end = end;
-    lastLength = bridge.L;
-    tween(bridge, 'angle', bridge.dir * Math.PI / 2, 0.2, easeIn, function () { landed(result); });
-  }
-
-  function landed(result) {
-    if (result === 'fail') {
-      state = 'falling';
-      bridge.L = Math.min(bridge.L, view.BH - 1);
-      tween(bridge, 'angle', bridge.dir * Math.PI, 0.3, easeIn, gameOver);
-      return;
-    }
-    // The bridge stays in the city as part of the trail.
-    world.bridges.push({ x1: Math.min(bridge.pivot, bridge.end), x2: Math.max(bridge.pivot, bridge.end), alpha: 1 });
-    bridge = null;
-    state = 'moving';
-
-    if (result === 'bonus') {
-      play('bonus');
-      setScore(score + 2);
-      bonusEl.classList.remove('show');
-      void bonusEl.offsetWidth;
-      bonusEl.classList.remove('hidden');
-      bonusEl.classList.add('show');
-      after(1.5, function () { bonusEl.classList.remove('show'); bonusEl.classList.add('hidden'); });
-      updateHighestScore(false);
-      moveAhead(true);
+  /* ---------- gameplay ---------- */
+  function landBridge() {
+    sfx.thud(); shake = reduced ? 0 : 5;
+    var tip = baseX() + bridgeLen;
+    var n = nxt(), centre = n.x + n.w / 2;
+    walkOk = tip >= n.x && tip <= n.x + n.w;
+    if (walkOk) {
+      var perfect = Math.abs(tip - centre) <= 11;
+      crossings++; sinceFlip++;
+      if (perfect) {
+        perfects++; streak++; score += 2;
+        sfx.perfect();
+        popups.push({ x: centre, y: -70, text: 'PERFECT +2', t: 0, col: '#ff5a5a' });
+        announce('Perfect landing! Score ' + score + '.');
+        burst(centre, -6, '#ffd97a', 16);
+      } else {
+        streak = 0; score += 1;
+        sfx.point();
+        popups.push({ x: tip, y: -70, text: '+1', t: 0, col: null });
+        announce('Across! Score ' + score + '.');
+      }
+      if (score > best[mode]) { best[mode] = score; save('best-' + mode, score); }
+      walkTarget = n.x + n.w - 26;
     } else {
-      setScore(score + 1);
-      updateHighestScore(false);
-      if (score % reversalEvery === 0) {
-        setReversed(!world.reversed);
-        reversalEvery = randInt(1, 2);
-      }
-      moveAhead(false);
+      streak = 0;
+      walkTarget = tip - 4;
+      announce(tip < n.x ? 'Too short!' : 'Too long!');
+    }
+    updateHud();
+    state = 'walking'; stateT = 0;
+  }
+  function burst(x, y, col, count) {
+    if (reduced) return;
+    for (var i = 0; i < count; i++) {
+      particles.push({ x: x, y: y, vx: rand(-90, 90), vy: rand(-190, -40), t: 0, life: rand(0.4, 0.8), col: col, r: rand(2, 4.5) });
+    }
+  }
+  function afterCrossing() {
+    idx++; ensureBuildings();
+    if (buildings.length > 14) { var cut = idx - 3; buildings.splice(0, cut); idx -= cut; }
+    if (sinceFlip >= nextFlipAt) {
+      sinceFlip = 0; nextFlipAt = Math.floor(rand(6, 10));
+      dir = -dir; sfx.flip();
+      banner(dir < 0 ? 'REVERSED — build to the left!' : 'Back to normal — build to the right!');
+      announce(dir < 0 ? 'Reversed! The next roof is on the left.' : 'Direction restored: next roof on the right.');
+    }
+    placeAtEdge(false);
+  }
+  function afterFall() {
+    if (mode === 'sprint') {
+      timeLeft -= 3;
+      if (timeLeft <= 0) { timeLeft = 0; updateHud(); gameOver('time up'); return; }
+      banner('Splash! −3 seconds');
+      placeAtEdge(false); updateHud();
+    } else if (mode === 'zen' && lives > 1) {
+      lives--; updateHud();
+      banner('Splash! ' + lives + (lives === 1 ? ' fall' : ' falls') + ' left');
+      placeAtEdge(false);
+    } else {
+      gameOver('you fell in the water');
     }
   }
 
-  function moveAhead(isBonus) {
-    if (!isBonus && !moveSoundOff) play('moveAhead');
-    moveSoundOff = false;
-    after(0.3, advance);
-  }
-
-  // The building we landed on becomes the one we stand on; pan the city.
-  function advance() {
-    var landedOn = world.target;
-    world.stand = landedOn;
-    var cam = camFor(landedOn, world.reversed);
-    world.camTarget = cam;
-
-    // Buildings (and bridges) ahead of us sink into the water.
-    var sL = landedOn.x, sR = landedOn.x + landedOn.w;
-    world.buildings.forEach(function (b) {
-      if (b === landedOn || b.dead) return;
-      var ahead = world.reversed ? (b.x + b.w <= sL + 0.01) : (b.x >= sR - 0.01);
-      if (ahead) {
-        b.dead = true;
-        tween(b, 'k', 0, 0.4, easeIn);
-      }
-    });
-    world.bridges.forEach(function (br) {
-      var ahead = world.reversed ? (br.x1 < sL - 1) : (br.x2 > sR + 1);
-      if (ahead) { br.dead = true; tween(br, 'alpha', 0, 0.25, linear); }
-    });
-
-    // New target is placed relative to the final camera position.
-    var oldCam = world.camX;
-    world.camX = cam;
-    world.target = makeTarget(true);
-    world.camX = oldCam;
-    tween(world, 'camX', cam, PAN_TIME, easeOut);
-
-    ensureFillers(false);
-    state = 'ready';
-  }
-
-  function gameOver() {
-    state = 'over';
-    shakeUntil = clock + 0.5;
-    updateHighestScore(true);
-    tween(bridge, 'alpha', 0, 0.35, linear);
-    titleEl.classList.add('shimmer');
-    reversedEl.className = 'hidden';
-    goScoreEl.textContent = score;
-    goBestEl.textContent = best;
-    goNewEl.classList.toggle('hidden', !(highSoundPlayed && score > 0));
-    gameOverEl.classList.remove('hidden');
-  }
-
-  function restart() {
-    if (state !== 'over') return;
-    gameOverEl.classList.add('hidden');
-    titleEl.classList.remove('shimmer');
-    bestBoard.classList.remove('blink');
-    reversedEl.className = 'hidden';
-    bonusEl.className = 'hidden';
-    setScore(0);
-    bestAtStart = best;
-    highSoundPlayed = false;
-    moveSoundOff = false;
-    reversalEvery = randInt(1, 2);
-    bridge = null;
-    newWorld();
-    state = 'ready';
-    restartBtn.blur();
-  }
-
-  // ---------- update ----------
   function update(dt) {
-    clock += dt;
+    elapsed += dt; stateT += dt;
+    if (bannerT > 0) { bannerT -= dt; if (bannerT <= 0) $('banner').classList.add('hidden'); }
+    popups = popups.filter(function (p) { p.t += dt; return p.t < 1.1; });
+    particles = particles.filter(function (p) {
+      p.t += dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 520 * dt;
+      return p.t < p.life;
+    });
+    shake = Math.max(0, shake - dt * 26);
+    camX += (camTarget - camX) * Math.min(1, dt * 3.2);
 
-    if (state === 'growing') growBridge();
-
-    for (var i = 0; i < tweens.length; i++) {
-      var t = tweens[i];
-      var p = t.dur > 0 ? clamp((clock - t.t0) / t.dur, 0, 1) : 1;
-      t.obj[t.prop] = t.from + (t.to - t.from) * t.ease(p);
-      if (p >= 1) t.finished = true;
-    }
-    var finished = tweens.filter(function (t) { return t.finished; });
-    tweens = tweens.filter(function (t) { return !t.finished; });
-    finished.forEach(function (t) { if (t.done) t.done(); });
-
-    var due = timers.filter(function (t) { return t.at <= clock; });
-    timers = timers.filter(function (t) { return t.at > clock; });
-    due.forEach(function (t) { t.fn(); });
-
-    if (world) {
-      world.buildings = world.buildings.filter(function (b) { return !(b.dead && b.k <= 0.001); });
-      world.bridges = world.bridges.filter(function (br) { return !(br.dead && br.alpha <= 0.001); });
+    if (mode === 'sprint' && ['ready', 'growing', 'tipping', 'walking', 'falling', 'splashed'].indexOf(state) >= 0) {
+      timeLeft -= dt;
+      if (timeLeft <= 0) {
+        timeLeft = 0; updateHud();
+        if (state === 'ready' || state === 'growing') { humStop(); gameOver('time up'); return; }
+      }
+      if (Math.ceil(timeLeft) !== updateHud._s) { updateHud._s = Math.ceil(timeLeft); updateHud(); }
     }
 
-    // Zoom out while a long bridge is growing so it always stays on screen.
-    var need = 1;
-    if (bridge && (state === 'growing' || state === 'laying' || state === 'falling' || state === 'over')) {
-      need = Math.min(1, (view.area - 18) / ((view.BH + bridge.L) * view.s));
+    if (state === 'growing') {
+      bridgeLen += growthSpeed() * dt;
+      humPitch(bridgeLen);
+      if (bridgeLen >= 580) { bridgeLen = 580; pressUp(); }
+    } else if (state === 'tipping') {
+      tipVel += dt * 5.2;
+      bridgeAngle += tipVel * dt;
+      if (bridgeAngle >= Math.PI / 2) { bridgeAngle = Math.PI / 2; landBridge(); }
+    } else if (state === 'walking') {
+      var sp = 235;
+      playerX += sp * dt; walkPhase += dt * 11;
+      if (Math.floor(walkPhase / Math.PI) !== update._step) { update._step = Math.floor(walkPhase / Math.PI); sfx.step(); }
+      camTarget = Math.max(camTarget, playerX - viewW() * 0.34);
+      if (playerX >= walkTarget) {
+        playerX = walkTarget;
+        if (walkOk) afterCrossing();
+        else { state = 'falling'; fallVel = 30; stateT = 0; sfx.fall(); }
+      }
+    } else if (state === 'falling') {
+      fallVel += 1500 * dt;
+      playerY += fallVel * dt;
+      playerX += 46 * dt;
+      playerRot += dt * 2.6;
+      var waterOff = (H * 0.90 - roofY()) / scale();
+      if (playerY >= waterOff) {
+        playerY = waterOff; state = 'splashed'; stateT = 0;
+        sfx.splash(); burst(playerX, waterOff, PAL[theme].waterHi, 22);
+      }
+    } else if (state === 'splashed') {
+      if (stateT > 0.85) afterFall();
     }
-    if (need < view.z) view.z = need;
-    else view.z += (need - view.z) * Math.min(1, dt * 4);
-    layoutOverlay();
   }
 
-  // ---------- drawing ----------
+  /* ---------- drawing ---------- */
+  function resize() {
+    var stage = $('stage');
+    W = stage.clientWidth; H = stage.clientHeight;
+    DPR = Math.min(2, window.devicePixelRatio || 1);
+    canvas.width = Math.round(W * DPR); canvas.height = Math.round(H * DPR);
+    if (buildings.length) camTarget = edgeX() - viewW() * 0.30;
+  }
+  window.addEventListener('resize', resize);
+
+  function hash(n) { var x = Math.sin(n * 127.1) * 43758.5453; return x - Math.floor(x); }
+
   function draw() {
-    var w = view.w, h = view.h, dpr = view.dpr;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = COLORS.bg;
-    ctx.fillRect(0, 0, w, h);
-    if (!world) return;
+    if (!W || !H) return;
+    var P = PAL[theme], s = scale(), ry = roofY();
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    var sky = ctx.createLinearGradient(0, 0, 0, H);
+    sky.addColorStop(0, P.sky0); sky.addColorStop(1, P.sky1);
+    ctx.fillStyle = sky; ctx.fillRect(0, 0, W, H);
 
-    var k = view.s * view.z;
-    var shx = 0, shy = 0;
-    if (clock < shakeUntil) {
-      shx = rand(-2.5, 2.5);
-      shy = rand(-2.5, 2.5);
+    // sun / moon and clouds (screen space)
+    ctx.fillStyle = theme === 'dark' ? '#ffe9b8' : '#ffd94c';
+    ctx.beginPath(); ctx.arc(W - 74, 62, 26, 0, Math.PI * 2); ctx.fill();
+    if (theme === 'dark') {
+      ctx.fillStyle = 'rgba(255,255,255,0.85)';
+      for (var i = 0; i < 42; i++) {
+        var sx = hash(i * 3 + 1) * W, sy = hash(i * 7 + 2) * H * 0.42;
+        ctx.globalAlpha = 0.35 + hash(i) * 0.6;
+        ctx.fillRect(sx, sy, 2, 2);
+      }
+      ctx.globalAlpha = 1;
     }
-    var cam = world.camX;
-    var cx = w / 2;
-    function X(x) { return cx + (x - cam - FIELD / 2) * k + shx; }
-    function Y(u) { return h - u * k + shy; }
-    var BH = view.BH;
-
-    // Faint distant skyline (parallax) so wide screens have some depth.
-    ctx.fillStyle = COLORS.skyline;
-    var par = 0.35, blk = 70;
-    var pcam = cam * par;
-    var b0 = Math.floor((pcam + FIELD / 2 - (cx + 40) / k) / blk);
-    var b1 = Math.ceil((pcam + FIELD / 2 + (w - cx + 40) / k) / blk);
-    for (var bi = b0; bi <= b1; bi++) {
-      var r1 = hash(bi), r2 = hash(bi + 1000), r3 = hash(bi + 2000);
-      if (r3 < 0.18) continue;
-      var bw = blk * (0.45 + 0.5 * r1);
-      var bx = bi * blk + (blk - bw) * r2;
-      var bhgt = Math.min(BH * (1.25 + 1.1 * r3), BH + (view.area / k - BH) * (0.25 + 0.3 * r3));
-      var sx0 = Math.round(cx + (bx - pcam - FIELD / 2) * k + shx);
-      var sx1 = Math.round(cx + (bx + bw - pcam - FIELD / 2) * k + shx);
-      ctx.fillRect(sx0, Y(bhgt), sx1 - sx0, bhgt * k + 4);
+    ctx.fillStyle = P.cloud;
+    for (var c = 0; c < 5; c++) {
+      var drift = reduced ? 0 : (elapsed * (4 + c * 1.6)) % (W + 260);
+      var cx = ((hash(c * 13 + 5) * (W + 260) + drift) % (W + 260)) - 130;
+      var cy = 34 + hash(c * 17 + 3) * H * 0.20, cw = 46 + hash(c * 19) * 52;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, cw, cw * 0.30, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx + cw * 0.45, cy + 5, cw * 0.62, cw * 0.24, 0, 0, Math.PI * 2);
+      ctx.fill();
     }
 
-    // Water: stepped waves like the original CSS effect (10-unit columns).
-    var band = Math.max(BH * k * 0.5, h * 0.09);
-    var grad = ctx.createLinearGradient(0, h, 0, h - band);
-    grad.addColorStop(0, COLORS.waterLight);
-    grad.addColorStop(0.5, COLORS.water);
-    grad.addColorStop(1, COLORS.water);
-    ctx.fillStyle = grad;
-    var colW = 10;
-    var firstCol = Math.floor((cam + FIELD / 2 - (cx + 20) / k) / colW);
-    var lastCol = Math.ceil((cam + FIELD / 2 + (w - cx + 20) / k) / colW);
-    for (var c = firstCol; c <= lastCol; c++) {
-      var phase = (clock - c * 0.05) / 3;
-      var wave = 0.5 - 0.5 * Math.cos(phase * Math.PI * 2);   // 0..1
-      var top = h - band * (0.14 + 0.32 * (1 - wave)) + shy;
-      var x0 = Math.floor(X(c * colW)), x1 = Math.floor(X((c + 1) * colW));
-      ctx.fillRect(x0, top, x1 - x0, h - top + 4);
+    // distant skyline, parallax
+    ctx.fillStyle = P.far;
+    var off = -(camX * s * 0.32) % 150;
+    for (var b = -1; b < W / 150 + 2; b++) {
+      var bh = (70 + hash(b + Math.floor(camX * s * 0.32 / 150) * 31) * 130) * s + 30;
+      ctx.fillRect(off + b * 150 + 8, ry - bh + 44 * s, 104, bh);
     }
 
-    // Trail of bridges already crossed.
-    ctx.fillStyle = COLORS.bridge;
-    world.bridges.forEach(function (br) {
-      ctx.globalAlpha = br.alpha;
-      var bx0 = Math.round(X(br.x1)), bx1 = Math.round(X(br.x2));
-      ctx.fillRect(bx0, Y(BH + BRIDGE_T), bx1 - bx0, BRIDGE_T * k);
+    // world (mirrored when reversed)
+    ctx.save();
+    if (dir < 0) { ctx.translate(W, 0); ctx.scale(-1, 1); }
+    if (shake > 0) ctx.translate(rand(-shake, shake), rand(-shake, shake) * 0.6);
+    ctx.translate(-camX * s, ry);
+    ctx.scale(s, s);
+
+    // water
+    var waterY = (H * 0.90 - ry) / s;
+    ctx.fillStyle = P.water;
+    ctx.fillRect(camX - 60, waterY, viewW() + 120, H / s);
+    ctx.strokeStyle = P.waterHi; ctx.lineWidth = 3; ctx.lineCap = 'round';
+    for (var wv = 0; wv < 3; wv++) {
+      ctx.beginPath();
+      var wy = waterY + 12 + wv * 17, ph = reduced ? 0 : elapsed * (1.1 + wv * 0.35);
+      for (var wx = camX - 40; wx < camX + viewW() + 40; wx += 26) {
+        var yy = wy + Math.sin(wx * 0.045 + ph + wv * 2) * 3.2;
+        if (wx === camX - 40) ctx.moveTo(wx, yy); else ctx.lineTo(wx, yy);
+      }
+      ctx.globalAlpha = 0.75 - wv * 0.2; ctx.stroke(); ctx.globalAlpha = 1;
+    }
+
+    // buildings
+    buildings.forEach(function (bd, bi) {
+      if (bd.x + bd.w < camX - 80 || bd.x > camX + viewW() + 80) return;
+      ctx.fillStyle = P.bodies[bd.tone];
+      ctx.fillRect(bd.x, 0, bd.w, waterY + 90);
+      ctx.fillStyle = P.roofs[bd.tone];
+      roundRect(bd.x - 4, -9, bd.w + 8, 13, 4); ctx.fill();
+      // windows
+      var cols = Math.max(1, Math.floor((bd.w - 18) / 30));
+      for (var r = 0; r < 6; r++) {
+        for (var cc = 0; cc < cols; cc++) {
+          var lit = hash(bd.seed + r * 31 + cc * 7) > 0.45;
+          ctx.fillStyle = lit ? P.win : P.winOff;
+          ctx.fillRect(bd.x + 11 + cc * 30, 20 + r * 38, 15, 20);
+        }
+      }
+      // perfect marker on the target roof
+      if (bi === idx + 1 && state !== 'menu') {
+        var cxm = bd.x + bd.w / 2;
+        var pulse = reduced ? 0 : Math.sin(elapsed * 4) * 1.6;
+        ctx.fillStyle = P.marker;
+        ctx.beginPath();
+        ctx.moveTo(cxm, -22 + pulse); ctx.lineTo(cxm + 8, -11 + pulse);
+        ctx.lineTo(cxm, pulse); ctx.lineTo(cxm - 8, -11 + pulse);
+        ctx.closePath(); ctx.fill();
+        ctx.strokeStyle = P.marker; ctx.lineWidth = 2.4;
+        ctx.beginPath(); ctx.ellipse(cxm, 1, 13, 4.4, 0, 0, Math.PI * 2); ctx.stroke();
+      }
+    });
+
+    // bridge
+    if (bridgeLen > 0 && state !== 'menu') {
+      // angle 0 = straight up, PI/2 = flat across
+      var bx = baseX(), by = -4;
+      var tx = bx + Math.sin(bridgeAngle) * bridgeLen;
+      var ty = by - Math.cos(bridgeAngle) * bridgeLen;
+      ctx.strokeStyle = P.bridge; ctx.lineWidth = 9; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(tx, ty); ctx.stroke();
+      ctx.strokeStyle = P.bridgeDark; ctx.lineWidth = 2.6;
+      var segs = Math.max(1, Math.floor(bridgeLen / 34));
+      for (var sg = 1; sg < segs; sg++) {
+        var f = sg / segs;
+        var px = bx + (tx - bx) * f, py = by + (ty - by) * f;
+        var nx = Math.cos(bridgeAngle), ny = Math.sin(bridgeAngle);
+        ctx.beginPath();
+        ctx.moveTo(px - nx * 5, py - ny * 5); ctx.lineTo(px + nx * 5, py + ny * 5);
+        ctx.stroke();
+      }
+      ctx.fillStyle = P.bridgeDark;
+      ctx.beginPath(); ctx.arc(bx, by, 6, 0, Math.PI * 2); ctx.fill();
+    }
+
+    // particles
+    particles.forEach(function (p) {
+      ctx.globalAlpha = 1 - p.t / p.life;
+      ctx.fillStyle = p.col;
+      ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill();
     });
     ctx.globalAlpha = 1;
 
-    // Buildings.
-    ctx.fillStyle = COLORS.building;
-    world.buildings.forEach(function (b) {
-      var bx0 = Math.round(X(b.x)), bx1 = Math.round(X(b.x + b.w));
-      var top = Y(BH * b.k);
-      ctx.fillRect(bx0, top, Math.max(1, bx1 - bx0), h - top + 4);
-    });
-
-    // Red mid-point on the target building.
-    var t = world.target;
-    if (t && state !== 'over' && state !== 'falling') {
-      ctx.fillStyle = COLORS.spot;
-      var mid = t.x + t.w / 2;
-      ctx.fillRect(X(mid - SPOT / 2), Y(BH * t.k + SPOT), SPOT * k, SPOT * k);
-    }
-
-    // The bridge being built / laid / falling.
-    if (bridge && bridge.L > 0) {
+    // player
+    if (state !== 'menu' && state !== 'splashed') {
       ctx.save();
-      ctx.globalAlpha = bridge.alpha;
-      ctx.translate(X(bridge.pivot), Y(BH));
-      ctx.rotate(bridge.angle);
-      ctx.fillStyle = COLORS.bridge;
-      var th = Math.max(2, BRIDGE_T * k);
-      ctx.fillRect(bridge.dir > 0 ? -th : 0, -bridge.L * k, th, bridge.L * k);
+      ctx.translate(playerX, playerY - 4);
+      ctx.rotate(playerRot * dir);
+      var bob = state === 'walking' ? Math.abs(Math.sin(walkPhase)) * 3 : 0;
+      ctx.translate(0, -bob);
+      // legs
+      ctx.strokeStyle = '#33304d'; ctx.lineWidth = 5; ctx.lineCap = 'round';
+      var swing = state === 'walking' ? Math.sin(walkPhase) * 9 : 0;
+      ctx.beginPath(); ctx.moveTo(0, -14); ctx.lineTo(swing, 0); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, -14); ctx.lineTo(-swing, 0); ctx.stroke();
+      // body + hood
+      ctx.fillStyle = P.player;
+      ctx.beginPath(); ctx.arc(0, -26, 14, 0, Math.PI * 2); ctx.fill();
+      ctx.fillRect(-10, -28, 20, 16);
+      ctx.fillStyle = P.face;
+      ctx.beginPath(); ctx.arc(4, -29, 8, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#33304d';
+      ctx.beginPath(); ctx.arc(7.5, -30, 1.7, 0, Math.PI * 2); ctx.fill();
+      // scarf tail
+      ctx.strokeStyle = '#ffd94c'; ctx.lineWidth = 4.4;
+      ctx.beginPath(); ctx.moveTo(-9, -22);
+      ctx.quadraticCurveTo(-19, -20 + (reduced ? 0 : Math.sin(elapsed * 6) * 2.4), -24, -14);
+      ctx.stroke();
       ctx.restore();
     }
+    ctx.restore();
+
+    // popups (screen space, never mirrored)
+    popups.forEach(function (p) {
+      var px = (p.x - camX) * s;
+      if (dir < 0) px = W - px;
+      var py = ry + (p.y - p.t * 46) * s;
+      ctx.globalAlpha = 1 - Math.max(0, p.t - 0.55) / 0.55;
+      ctx.font = '800 ' + Math.round(26 * Math.max(0.7, s)) + 'px ' + getComputedStyle(document.body).fontFamily;
+      ctx.textAlign = 'center';
+      ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(16,12,44,0.65)';
+      ctx.strokeText(p.text, px, py);
+      ctx.fillStyle = p.col || '#ffffff';
+      ctx.fillText(p.text, px, py);
+      ctx.globalAlpha = 1;
+    });
+  }
+  function roundRect(x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
   }
 
-  // ---------- main loop ----------
+  /* ---------- loop ---------- */
   var last = 0;
-  function frame(now) {
-    var dt = last ? Math.min(0.05, (now - last) / 1000) : 0;
-    last = now;
-    update(dt);
-    draw();
+  function frame(ts) {
     requestAnimationFrame(frame);
+    var dt = Math.min(0.05, last ? (ts - last) / 1000 : 0.016);
+    last = ts;
+    if (state !== 'paused' && state !== 'menu') update(dt);
+    else { elapsed += dt; }
+    if (!$('play').classList.contains('hidden')) draw();
   }
-
-  // ---------- input ----------
-  canvas.addEventListener('pointerdown', function (e) {
-    if (e.pointerType === 'mouse' && e.button !== 0) return;
-    e.preventDefault();
-    if (state === 'ready' && activePointer === null) {
-      activePointer = e.pointerId;
-      startBuilding(e.timeStamp);
-    }
-    if (window.Sfx) window.Sfx.unlock();
-  });
-  function pointerEnd(e) {
-    if (activePointer === null || e.pointerId !== activePointer) return;
-    activePointer = null;
-    stopBuilding(e.timeStamp);
-  }
-  window.addEventListener('pointerup', pointerEnd);
-  window.addEventListener('pointercancel', pointerEnd);
-  canvas.addEventListener('contextmenu', function (e) { e.preventDefault(); });
-  root.addEventListener('contextmenu', function (e) { e.preventDefault(); });
-
-  var HOLD_KEYS = { Space: 1, Enter: 1, ArrowUp: 1, ArrowRight: 1, ArrowLeft: 1 };
-  window.addEventListener('keydown', function (e) {
-    if (e.code === 'KeyM') { toggleSound(); return; }
-    if (state === 'over') {
-      if ((e.code === 'Space' || e.code === 'Enter' || e.code === 'KeyR') && !e.repeat) {
-        e.preventDefault();
-        restart();
-      }
-      return;
-    }
-    if (!HOLD_KEYS[e.code]) return;
-    e.preventDefault();
-    if (e.repeat || keyHeld) return;
-    if (state === 'ready' && activePointer === null) {
-      keyHeld = true;
-      startBuilding(e.timeStamp);
-    }
-    if (window.Sfx) window.Sfx.unlock();
-  });
-  window.addEventListener('keyup', function (e) {
-    if (!HOLD_KEYS[e.code]) return;
-    e.preventDefault();
-    if (keyHeld) {
-      keyHeld = false;
-      stopBuilding(e.timeStamp);
-    }
-  });
-
-  restartBtn.addEventListener('click', function () {
-    if (window.Sfx) window.Sfx.unlock();
-    restart();
-  });
-
-  function applySound() {
-    soundBtn.classList.toggle('muted', !soundOn);
-    soundBtn.setAttribute('aria-label', soundOn ? 'Mute sound' : 'Unmute sound');
-    if (window.Sfx) window.Sfx.setEnabled(soundOn);
-  }
-  function toggleSound() {
-    soundOn = !soundOn;
-    save('sound', soundOn ? 1 : 0);
-    if (window.Sfx) window.Sfx.unlock();
-    applySound();
-  }
-  soundBtn.addEventListener('click', function () { toggleSound(); soundBtn.blur(); });
-
-  // Pause cleanly when the page is hidden.
-  document.addEventListener('visibilitychange', function () {
-    if (document.hidden) {
-      cancelBuilding();
-      activePointer = null;
-      keyHeld = false;
-      if (window.Sfx) window.Sfx.suspend();
-    } else {
-      last = 0;
-      if (window.Sfx && soundOn) window.Sfx.resume();
-    }
-  });
-  window.addEventListener('blur', function () {
-    cancelBuilding();
-    activePointer = null;
-    keyHeld = false;
-  });
-
-  window.addEventListener('resize', resize);
-  window.addEventListener('orientationchange', function () { setTimeout(resize, 150); });
-  if (window.visualViewport) window.visualViewport.addEventListener('resize', resize);
-
-  // Small read-only hook, handy for automated testing.
-  window.bridgeTheGap = {
-    state: function () { return state; },
-    score: function () { return score; },
-    gap: function () {
-      var st = world.stand, t = world.target;
-      if (!world.reversed) return { min: t.x - (st.x + st.w), max: t.x + t.w - (st.x + st.w), mid: t.x + t.w / 2 - (st.x + st.w), reversed: false };
-      return { min: st.x - (t.x + t.w), max: st.x - t.x, mid: st.x - (t.x + t.w / 2), reversed: true };
-    },
-    lastLength: function () { return lastLength; },
-    speed: GROW_SPEED
-  };
-
-  // ---------- start ----------
-  bestEl.textContent = best;
-  setScore(0);
-  applySound();
-  newWorld();
   resize();
   requestAnimationFrame(frame);
+
+  /* Small read-only snapshot, handy for automated checks. */
+  window.BridgeTheGap = {
+    snapshot: function () {
+      var n = buildings.length > idx + 1 ? nxt() : null;
+      return {
+        state: state, mode: mode, dir: dir, score: score, crossings: crossings,
+        perfects: perfects, streak: streak, lives: lives, timeLeft: timeLeft,
+        bridgeLen: bridgeLen, growthSpeed: growthSpeed(),
+        needCentre: n ? (n.x + n.w / 2) - baseX() : null,
+        needMin: n ? n.x - baseX() : null,
+        needMax: n ? n.x + n.w - baseX() : null,
+        playerX: playerX, best: best[mode]
+      };
+    }
+  };
 })();
