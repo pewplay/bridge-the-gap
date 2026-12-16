@@ -1,5 +1,7 @@
 /* Bridge the Gap — an original PewPlay game.
-   Hold to grow a bridge, release to tip it across the water to the next roof.
+   Hold anywhere to grow a bridge, release to tip it across the water
+   to the next roof. Zero-bar HUD: mode top-left, big scoreboard
+   top-centre, red fullscreen + pause/sound top-right (also in menu).
    All code, graphics and sounds were written from scratch for PewPlay. */
 (function () {
   'use strict';
@@ -28,11 +30,11 @@
 
   var PAL = {
     light: { sky0: '#a8dcf2', sky1: '#eaf7fb', far: '#9fc6dd', water: '#2e9db8', waterHi: '#7fd4e8',
-             roofs: ['#6a4af0', '#4a7fd4', '#2e9e8f', '#e07a4c'], bodies: ['#5a6b9e', '#4c5f8f', '#3f6b7a', '#7a5a6e'],
+             roofs: ['#e07a4c', '#2e9e8f', '#4a7fd4', '#e8b04c'], bodies: ['#5a6b9e', '#4c5f8f', '#3f6b7a', '#7a5a6e'],
              win: '#ffe9b8', winOff: 'rgba(255,255,255,0.35)', bridge: '#c98a3e', bridgeDark: '#9a6524',
              player: '#ff6b5e', face: '#ffe3c2', marker: '#e83a3a', cloud: 'rgba(255,255,255,0.85)', text: '#241a52' },
     dark: { sky0: '#171136', sky1: '#3a2470', far: '#2c1e5c', water: '#173f63', waterHi: '#3fb6c9',
-            roofs: ['#8f7ff0', '#6a9ae8', '#3fbfa8', '#f09a5c'], bodies: ['#4a3f8f', '#3d3678', '#2f4a63', '#5c3a5e'],
+            roofs: ['#f09a5c', '#3fbfa8', '#6a9ae8', '#e8c46a'], bodies: ['#4a3f8f', '#3d3678', '#2f4a63', '#5c3a5e'],
             win: '#ffd97a', winOff: 'rgba(255,255,255,0.14)', bridge: '#e8a04c', bridgeDark: '#b97a2e',
             player: '#ff6b5e', face: '#ffe3c2', marker: '#ff5a5a', cloud: 'rgba(190,175,255,0.20)', text: '#ffffff' }
   };
@@ -152,13 +154,16 @@
 
   /* ---------- HUD / panels ---------- */
   function updateHud() {
-    $('stat-score').textContent = score;
-    $('stat-best').textContent = Math.max(best[mode], score);
-    $('stat-streak').textContent = streak;
-    var lab = $('stat-extra-label'), val = $('stat-extra');
+    $('sb-score').textContent = score;
+    $('sb-best').textContent = 'BEST ' + Math.max(best[mode], score);
+    $('sb-streak').textContent = 'STREAK ' + streak;
+    var lab = $('sb-extra-label'), val = $('sb-extra');
     if (mode === 'zen') { lab.textContent = 'Falls left'; val.textContent = lives; }
     else if (mode === 'sprint') { lab.textContent = 'Time'; val.textContent = Math.max(0, Math.ceil(timeLeft)) + 's'; }
     else { lab.textContent = 'Crossings'; val.textContent = crossings; }
+    $('hud-mode-name').textContent = mode === 'classic' ? 'Classic' : mode === 'zen' ? 'Zen \u00b7 3 falls' : 'Sprint \u00b7 60s';
+    $('hud-mode-sub').textContent = dir < 0 ? '\u2190 Next roof \u00b7 REVERSED' : 'Next roof \u2192';
+    $('hint').style.opacity = crossings >= 3 ? '0' : '1'; // known gesture: get out of the way
   }
   function announce(msg) { $('live').textContent = msg; }
   function banner(msg) {
@@ -221,11 +226,9 @@
     if (state !== 'ready') return;
     audio();
     state = 'growing'; holding = true; bridgeLen = 0; bridgeAngle = 0;
-    $('btn-hold').classList.add('on');
     humStart();
   }
   function pressUp() {
-    $('btn-hold').classList.remove('on');
     if (state !== 'growing') { holding = false; return; }
     holding = false; humStop(); sfx.tip();
     state = 'tipping'; tipVel = 0.6; stateT = 0;
@@ -239,8 +242,7 @@
     el.addEventListener('pointerup', function (e) { e.preventDefault(); pressUp(); });
     el.addEventListener('pointercancel', function () { pressUp(); });
   }
-  bindHold($('stage'));
-  bindHold($('btn-hold'));
+  bindHold($('stage')); // hold anywhere on the scene: no touch button needed
   $('stage').addEventListener('contextmenu', function (e) { e.preventDefault(); });
 
   document.addEventListener('keydown', function (e) {
@@ -249,6 +251,7 @@
       e.preventDefault();
       if (!e.repeat) pressDown();
     } else if (e.code === 'KeyP' || e.code === 'Escape') {
+      if (e.code === 'Escape' && fsElement()) return; // Esc exits fullscreen, no pause
       if (state === 'paused') resumeGame(); else pauseGame();
     } else if (e.code === 'KeyM') {
       toggleMute();
@@ -298,11 +301,39 @@
   segBtns.forEach(function (b) {
     b.addEventListener('click', function () {
       mode = b.getAttribute('data-mode'); save('mode', mode);
-      paintSeg(); sfx.click(); this.blur();
+      paintSeg(); updateHud(); sfx.click(); this.blur();
     });
   });
-  paintSeg(); recordLine();
+  paintSeg(); recordLine(); updateHud();
   if (muted) { var sb = $('btn-sound'); sb.setAttribute('aria-pressed', 'false'); sb.setAttribute('aria-label', 'Sound off'); sb.querySelector('.wave').style.opacity = '0.25'; }
+
+  /* ---------- fullscreen: red button in the game, also in the menu ----------
+     Safari iPhone has no element fullscreen: the button stays hidden.
+     If the request is refused (iframe without allowfullscreen) it hides. */
+  var btnFs = $('btn-fullscreen');
+  function fsElement() { return document.fullscreenElement || document.webkitFullscreenElement || null; }
+  function fsSupported() {
+    var el = document.documentElement;
+    return !!((document.fullscreenEnabled || document.webkitFullscreenEnabled) &&
+              (el.requestFullscreen || el.webkitRequestFullscreen));
+  }
+  function syncFs() { btnFs.setAttribute('aria-label', fsElement() ? 'Exit fullscreen' : 'Enter fullscreen'); }
+  if (!fsSupported()) btnFs.classList.add('hidden');
+  document.addEventListener('fullscreenchange', syncFs);
+  document.addEventListener('webkitfullscreenchange', syncFs);
+  btnFs.addEventListener('click', function () {
+    btnFs.blur();
+    try {
+      var pr;
+      if (fsElement()) pr = document.exitFullscreen ? document.exitFullscreen() : document.webkitExitFullscreen();
+      else {
+        var el = document.documentElement;
+        pr = el.requestFullscreen ? el.requestFullscreen() : el.webkitRequestFullscreen();
+      }
+      if (pr && pr.catch) pr.catch(function () { btnFs.classList.add('hidden'); });
+    } catch (err) { btnFs.classList.add('hidden'); }
+  });
+  btnFs.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
 
   /* ---------- gameplay ---------- */
   function landBridge() {
@@ -348,6 +379,7 @@
       sinceFlip = 0; nextFlipAt = Math.floor(rand(6, 10));
       dir = -dir; sfx.flip();
       banner(dir < 0 ? 'REVERSED — build to the left!' : 'Back to normal — build to the right!');
+      updateHud();
       announce(dir < 0 ? 'Reversed! The next roof is on the left.' : 'Direction restored: next roof on the right.');
     }
     placeAtEdge(false);
@@ -441,8 +473,24 @@
     ctx.fillStyle = sky; ctx.fillRect(0, 0, W, H);
 
     // sun / moon and clouds (screen space)
+    var sunX = W < 640 ? W - 62 : Math.max(90, Math.min(W * 0.78, W - 252));
+    var sunY = W < 640 ? 172 : (H < 520 ? 98 : 84);
+    ctx.fillStyle = theme === 'dark' ? 'rgba(255,233,184,.22)' : 'rgba(255,217,76,.3)';
+    ctx.beginPath(); ctx.arc(sunX, sunY, 40, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = theme === 'dark' ? '#ffe9b8' : '#ffd94c';
-    ctx.beginPath(); ctx.arc(W - 74, 62, 26, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(sunX, sunY, 26, 0, Math.PI * 2); ctx.fill();
+    if (theme !== 'dark') {
+      ctx.strokeStyle = 'rgba(23,48,62,.55)'; ctx.lineWidth = 2.2; ctx.lineCap = 'round';
+      for (var bd2 = 0; bd2 < 4; bd2++) {
+        var bx2 = ((hash(bd2 * 7 + 2) * (W + 200) + (reduced ? 0 : elapsed * (9 + bd2 * 3))) % (W + 200)) - 100;
+        var by2 = 120 + hash(bd2 * 11 + 4) * H * 0.16 + Math.sin(elapsed * 2 + bd2) * 3;
+        var flap = reduced ? 2 : Math.sin(elapsed * 7 + bd2 * 1.7) * 3.4;
+        ctx.beginPath();
+        ctx.moveTo(bx2 - 9, by2 + flap); ctx.quadraticCurveTo(bx2 - 3, by2 - 4, bx2, by2);
+        ctx.quadraticCurveTo(bx2 + 3, by2 - 4, bx2 + 9, by2 + flap);
+        ctx.stroke();
+      }
+    }
     if (theme === 'dark') {
       ctx.fillStyle = 'rgba(255,255,255,0.85)';
       for (var i = 0; i < 42; i++) {
@@ -469,6 +517,12 @@
     for (var b = -1; b < W / 150 + 2; b++) {
       var bh = (70 + hash(b + Math.floor(camX * s * 0.32 / 150) * 31) * 130) * s + 30;
       ctx.fillRect(off + b * 150 + 8, ry - bh + 44 * s, 104, bh);
+      ctx.fillStyle = theme === 'dark' ? 'rgba(255,217,122,.5)' : 'rgba(255,255,255,.4)';
+      for (var sw = 0; sw < 7; sw++) {
+        if (hash(b * 41 + sw * 13 + Math.floor(camX * s * 0.32 / 150)) > 0.45)
+          ctx.fillRect(off + b * 150 + 22 + (sw % 3) * 30, ry - bh + 62 * s + Math.floor(sw / 3) * 34, 9, 12);
+      }
+      ctx.fillStyle = P.far;
     }
 
     // world (mirrored when reversed)
@@ -492,14 +546,43 @@
       }
       ctx.globalAlpha = 0.75 - wv * 0.2; ctx.stroke(); ctx.globalAlpha = 1;
     }
+    ctx.fillStyle = P.waterHi;
+    for (var sp2 = 0; sp2 < 26; sp2++) {
+      var sxp = camX + hash(sp2 * 17 + Math.floor(camX / 90)) * viewW();
+      var syp = waterY + 8 + hash(sp2 * 23 + 5) * Math.max(20, H / s - waterY - 16);
+      ctx.globalAlpha = 0.16 + hash(sp2 * 3) * 0.25;
+      ctx.fillRect(sxp, syp, 14 + hash(sp2 * 7) * 26, 2.4);
+    }
+    ctx.globalAlpha = 1;
 
     // buildings
     buildings.forEach(function (bd, bi) {
       if (bd.x + bd.w < camX - 80 || bd.x > camX + viewW() + 80) return;
       ctx.fillStyle = P.bodies[bd.tone];
       ctx.fillRect(bd.x, 0, bd.w, waterY + 90);
+      ctx.fillStyle = 'rgba(0,0,0,.13)';
+      ctx.fillRect(bd.x + bd.w - Math.max(14, bd.w * 0.2), 0, Math.max(14, bd.w * 0.2), waterY + 90);
+      ctx.fillStyle = 'rgba(255,255,255,.1)';
+      ctx.fillRect(bd.x, 0, 5, waterY + 90);
+      // rooftop furniture, away from the walker's edge: hut, tank, antenna
+      var rh = hash(bd.seed + 99);
+      ctx.fillStyle = P.bodies[bd.tone];
+      if (rh > 0.35) { ctx.fillRect(bd.x + 12, -30, 30, 22); }
+      if (rh > 0.62) {
+        ctx.fillStyle = P.roofs[bd.tone];
+        ctx.beginPath(); ctx.moveTo(bd.x + 9, -30); ctx.lineTo(bd.x + 27, -42); ctx.lineTo(bd.x + 45, -30); ctx.closePath(); ctx.fill();
+      }
+      if (rh <= 0.35) {
+        ctx.strokeStyle = theme === 'dark' ? 'rgba(255,255,255,.5)' : 'rgba(23,48,62,.5)';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath(); ctx.moveTo(bd.x + 22, -8); ctx.lineTo(bd.x + 22, -46); ctx.stroke();
+        ctx.fillStyle = P.marker;
+        ctx.beginPath(); ctx.arc(bd.x + 22, -49, 3.2, 0, Math.PI * 2); ctx.fill();
+      }
       ctx.fillStyle = P.roofs[bd.tone];
       roundRect(bd.x - 4, -9, bd.w + 8, 13, 4); ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,.35)';
+      ctx.fillRect(bd.x - 4, -9, bd.w + 8, 3);
       // windows
       var cols = Math.max(1, Math.floor((bd.w - 18) / 30));
       for (var r = 0; r < 6; r++) {
@@ -507,6 +590,8 @@
           var lit = hash(bd.seed + r * 31 + cc * 7) > 0.45;
           ctx.fillStyle = lit ? P.win : P.winOff;
           ctx.fillRect(bd.x + 11 + cc * 30, 20 + r * 38, 15, 20);
+          ctx.fillStyle = 'rgba(0,0,0,.18)';
+          ctx.fillRect(bd.x + 11 + cc * 30, 38 + r * 38, 15, 2);
         }
       }
       // perfect marker on the target roof
@@ -633,6 +718,29 @@
         needMax: n ? n.x + n.w - baseX() : null,
         playerX: playerX, best: best[mode]
       };
+    },
+    /* Arrange a frozen scene for screenshots: 0 bridge tipping,
+       1 walking the plank, 2 bridge growing in Sprint. */
+    arrange: function (n) {
+      var conf = [
+        { mode: 'classic', score: 7, crossings: 6, streak: 2, angle: 1.08 },
+        { mode: 'zen', score: 12, crossings: 10, streak: 1, angle: Math.PI / 2, walk: 0.45, lives: 2 },
+        { mode: 'sprint', score: 18, crossings: 15, streak: 3, angle: 0.12, len: 250, time: 34 }
+      ][n] || {};
+      mode = conf.mode || 'classic';
+      $('start').classList.add('hidden');
+      $('play').classList.remove('hidden');
+      hideOverlay(); resize(); resetRun();
+      score = conf.score || 0; crossings = conf.crossings || 0; streak = conf.streak || 0;
+      if (conf.lives) lives = conf.lives;
+      if (conf.time) timeLeft = conf.time;
+      var need = (nxt().x + nxt().w / 2) - baseX();
+      bridgeLen = conf.len || need;
+      bridgeAngle = conf.angle || 0;
+      if (conf.walk) playerX = baseX() + bridgeLen * conf.walk;
+      camX = camTarget;
+      state = 'paused'; prevState = 'ready'; // frozen scene, no overlay
+      updateHud(); draw();
     }
   };
 })();
