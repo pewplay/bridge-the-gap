@@ -1,1 +1,82 @@
-{"$schema":"https://raw.githubusercontent.com/pewplay/pewplay/main/schema/game.schema.json","about":"Bridge the Gap is a one-touch timing game played above the water. You stand at the edge of a rooftop, the next building waits across the gap, and your only tool is a bridge that grows straight up while you hold. Let go and it tips over: if its far end rests on the next roof, you stroll across and score; too short or too long, and you take a swim.\n\nJudging distance by eye is the whole game. The bridge grows faster the further you get, gaps widen, rooftops shrink, and a red diamond marks the middle of every target roof — land the tip right on it for a perfect double-point landing and keep your streak alive. Every so often the city flips into REVERSED mode and the next roof is on your left, which is remarkably good at breaking your rhythm.\n\nPick your pressure: Classic ends at the first splash, Zen gives you three falls, and Sprint gives you sixty seconds where every splash costs three more. Your best score in each mode is saved on your device.","added":"2026-09-28","author":"PewPlay","category":"Arcade","controls":[{"action":"Grow the bridge, then drop it across the gap","input":"Mouse (hold and release)"},{"action":"Grow the bridge with the big button or anywhere on the field","input":"Touch (hold and release)"},{"action":"Grow the bridge; release to drop it","input":"Space / Enter (hold)"},{"action":"Pause and resume","input":"P / Esc"},{"action":"Mute or unmute sound","input":"M"},{"action":"Restart after game over","input":"R"}],"cover":"cover.png","description":"Hold to grow a bridge over the water, release to drop it onto the next rooftop, and keep crossing in this free one-touch timing game.","draft":false,"faq":[{"answer":"Yes, it is completely free and runs right in your browser with no download or sign-up.","question":"Is Bridge the Gap free to play?"},{"answer":"Yes. It is a one-touch game: hold the big button (or anywhere on the field) to grow the bridge, then lift your finger to drop it. It works in portrait and landscape.","question":"Can I play Bridge the Gap on my phone or tablet?"},{"answer":"Land the tip of the bridge exactly on the red diamond in the middle of the next rooftop. That is a perfect landing worth two points, and consecutive perfects build your streak.","question":"How do I score double points?"},{"answer":"Classic ends at your first fall. Zen lets you fall three times before the run ends. Sprint gives you 60 seconds to score as much as you can, and every splash costs 3 seconds.","question":"What are Classic, Zen and Sprint modes?"}],"howToPlay":"Press and hold anywhere (or hold Space) to grow the bridge upward, then release to tip it across the gap. If the end of the bridge lands on the next rooftop you cross and score a point; landing on the red diamond in the middle scores two and builds your streak. A bridge that is too short or too long drops you in the water. In REVERSED mode the next rooftop is on the left, so the bridge tips the other way. Classic ends at the first fall, Zen allows three falls, and in Sprint you have 60 seconds and each fall costs 3 seconds.","orientation":"any","playMode":"SinglePlayer","screenshots":["screenshots/1.png","screenshots/2.png","screenshots/3.png"],"tags":["one-button","timing","bridge","casual","rooftops","high-score"],"tips":["Judge the bridge against the far edge of the next roof, not the near one: the whole rooftop is your landing zone.","Aim for the red diamond on wide roofs, where the double point is easy and the landing is still safe.","On narrow roofs aim for the centre — there is almost no margin either side.","The bridge grows faster as your score climbs, so shorten your hold a little every few crossings.","When REVERSED appears, pause and re-read the screen before you press: the bridge now tips to the left."],"title":"Bridge the Gap"}
+{
+  "$schema": "https://raw.githubusercontent.com/pewplay/pewplay/main/schema/game.schema.json",
+  "title": "Bridge the Gap",
+  "description": "Hold to grow a bridge over the water, release to drop it onto the next rooftop, and keep crossing in this free one-touch timing game.",
+  "about": "Bridge the Gap is a one-touch timing game played above the water. You stand at the edge of a rooftop, the next building waits across the gap, and your only tool is a bridge that grows straight up while you hold. Let go and it tips over: if its far end rests on the next roof, you stroll across and score; too short or too long, and you take a swim.\n\nJudging distance by eye is the whole game. The bridge grows faster the further you get, gaps widen, rooftops shrink, and a red diamond marks the middle of every target roof — land the tip right on it for a perfect double-point landing and keep your streak alive. Every so often the city flips into REVERSED mode and the next roof is on your left, which is remarkably good at breaking your rhythm.\n\nThe score, streak and crossings sit in a big scoreboard at the top, with the mode and the direction of the next roof on the left and pause, sound and a red fullscreen button on the right — fullscreen works from the menu too, and Esc leaves fullscreen without pausing. There is no button to hunt for: you hold anywhere on the scene.\n\nPick your pressure: Classic ends at the first splash, Zen gives you three falls, and Sprint gives you sixty seconds where every splash costs three more. Your best score in each mode is saved on your device.",
+  "howToPlay": "Press and hold anywhere on the scene (or hold Space) to grow the bridge upward, then release to tip it across the gap. If the end of the bridge lands on the next rooftop you cross and score a point; landing on the red diamond in the middle scores two and builds your streak. A bridge that is too short or too long drops you in the water. In REVERSED mode the next rooftop is on the left, so the bridge tips the other way. Classic ends at the first fall, Zen allows three falls, and in Sprint you have 60 seconds and each fall costs 3 seconds.",
+  "controls": [
+    {
+      "action": "Grow the bridge, then drop it across the gap",
+      "input": "Mouse (hold anywhere and release)"
+    },
+    {
+      "action": "Grow the bridge by holding anywhere on the scene",
+      "input": "Touch (hold and release)"
+    },
+    {
+      "action": "Grow the bridge; release to drop it",
+      "input": "Space / Enter (hold)"
+    },
+    {
+      "action": "Pause and resume (in fullscreen, Esc exits fullscreen first)",
+      "input": "P / Esc"
+    },
+    {
+      "action": "Enter or exit fullscreen, also from the menu",
+      "input": "Red button (top-right)"
+    },
+    {
+      "action": "Mute or unmute sound",
+      "input": "M"
+    },
+    {
+      "action": "Restart after game over",
+      "input": "R"
+    }
+  ],
+  "tips": [
+    "Judge the bridge against the far edge of the next roof, not the near one: the whole rooftop is your landing zone.",
+    "Aim for the red diamond on wide roofs, where the double point is easy and the landing is still safe.",
+    "On narrow roofs aim for the centre — there is almost no margin either side.",
+    "The bridge grows faster as your score climbs, so shorten your hold a little every few crossings.",
+    "When REVERSED appears, pause and re-read the screen before you press: the bridge now tips to the left."
+  ],
+  "faq": [
+    {
+      "answer": "Yes, it is completely free and runs right in your browser with no download or sign-up.",
+      "question": "Is Bridge the Gap free to play?"
+    },
+    {
+      "answer": "Yes. It is a one-touch game: hold anywhere on the scene to grow the bridge, then lift your finger to drop it. It works in portrait and landscape, and the red button top-right switches to fullscreen.",
+      "question": "Can I play Bridge the Gap on my phone or tablet?"
+    },
+    {
+      "answer": "Land the tip of the bridge exactly on the red diamond in the middle of the next rooftop. That is a perfect landing worth two points, and consecutive perfects build your streak.",
+      "question": "How do I score double points?"
+    },
+    {
+      "answer": "Classic ends at your first fall. Zen lets you fall three times before the run ends. Sprint gives you 60 seconds to score as much as you can, and every splash costs 3 seconds.",
+      "question": "What are Classic, Zen and Sprint modes?"
+    }
+  ],
+  "category": "Arcade",
+  "tags": [
+    "one-button",
+    "timing",
+    "bridge",
+    "casual",
+    "rooftops",
+    "high-score"
+  ],
+  "author": "PewPlay",
+  "playMode": "SinglePlayer",
+  "orientation": "any",
+  "cover": "cover.png",
+  "screenshots": [
+    "screenshots/1.png",
+    "screenshots/2.png",
+    "screenshots/3.png"
+  ],
+  "added": "2026-09-28",
+  "draft": false
+}
